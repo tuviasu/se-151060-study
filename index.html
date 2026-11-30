@@ -3,17 +3,21 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <meta name="theme-color" content="#2563eb" />
+  <meta name="theme-color" content="#4f46e5" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="apple-mobile-web-app-title" content="הנדסת תוכנה" />
   <link rel="manifest" href="manifest.json" />
   <link rel="icon" type="image/svg+xml" href="icon.svg" />
   <link rel="apple-touch-icon" sizes="192x192" href="icon-192.png" />
-  <title>הנדסת תוכנה 151060 — אפליקציית לימוד והכנה למבחן</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;700;800;900&family=Rubik:wght@500;700;800&display=swap" rel="stylesheet" />
+  <title>הנדסת תוכנה 151060 — לומדים בכיף למבחן</title>
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
+  <canvas id="confettiCanvas" aria-hidden="true"></canvas>
   <div class="sidebar-overlay" id="sidebarOverlay"></div>
 
   <div class="app-shell">
@@ -24,28 +28,33 @@
           <div class="brand-icon">SE</div>
           <div>
             <div class="brand-title">הנדסת תוכנה 151060</div>
-            <div class="brand-sub">מערכת לימוד והכנה למבחן</div>
+            <div class="brand-sub">לומדים חכם ובכיף 🚀</div>
           </div>
         </div>
+        <div class="sidebar-xp-card" id="sidebarXpCard"></div>
       </div>
 
       <nav class="sidebar-nav" id="mainNav">
         <button class="nav-btn active" data-view="dashboard">
-          <span>📊</span><span>לוח בקרה ומפת מבחן</span>
+          <span>🏠</span><span>ראשי ומפת המבחן</span>
         </button>
         <button class="nav-btn" data-view="concepts">
-          <span>📚</span><span>מאגר מושגים וסיכומים</span>
+          <span>📚</span><span>לומדים מושגים</span>
           <span class="nav-badge" id="navConceptCount">0</span>
         </button>
+        <button class="nav-btn" data-view="flashcards">
+          <span>🃏</span><span>כרטיסיות פלאש</span>
+          <span class="nav-badge nav-badge-fun">כיף!</span>
+        </button>
         <button class="nav-btn" data-view="practice">
-          <span>🎯</span><span>תרגול שאלות ופירוק תשובות</span>
+          <span>🎯</span><span>תרגול שאלות</span>
           <span class="nav-badge" id="navQuestionCount">0</span>
         </button>
         <button class="nav-btn" data-view="exam">
-          <span>⏱️</span><span>סימולציית מבחן (20 שאלות)</span>
+          <span>⏱️</span><span>סימולציית מבחן</span>
         </button>
         <button class="nav-btn" data-view="labs">
-          <span>🧮</span><span>מחשבוני בחינה ודף נוסחאות</span>
+          <span>🧮</span><span>מחשבונים וצ'יט-שיט</span>
         </button>
         <button class="nav-btn" data-view="manage">
           <span>➕</span><span>הוספת חומרים וגיבוי</span>
@@ -53,7 +62,7 @@
       </nav>
 
       <div class="sidebar-topics">
-        <div class="sidebar-section-label">נושאי הקורס לפי סדר לימוד</div>
+        <div class="sidebar-section-label">נושאי הקורס</div>
         <div id="sidebarTopicsList"></div>
       </div>
 
@@ -69,11 +78,12 @@
         <button class="mobile-menu-btn" id="mobileMenuBtn" aria-label="פתח תפריט">☰</button>
         <div class="global-search">
           <span class="global-search-icon">🔍</span>
-          <input type="search" id="globalSearchInput" placeholder="חיפוש מהיר במושגים, מלכודות, נוסחאות ושאלות (למשל: COCOMO, extend, Slack, XPath...)" />
+          <input type="search" id="globalSearchInput" placeholder="חפש מושג, מלכודת או שאלה (COCOMO, extend, Slack, XPath...)" />
         </div>
         <div class="topbar-actions">
-          <button class="btn btn-soft btn-sm" id="quickPracticeBtn">⚡ תרגול מהיר</button>
-          <button class="btn btn-primary btn-sm" id="quickExamBtn">📝 התחל סימולציה</button>
+          <div class="topbar-xp-pill" id="topbarXpPill" title="נקודות XP ורצף הצלחות">🔥 0 · ⭐ 0 XP</div>
+          <button class="btn btn-fun btn-sm" id="quickSprintBtn">⚡ ספרינט 5</button>
+          <button class="btn btn-primary btn-sm hide-mobile" id="quickExamBtn">📝 סימולציה</button>
         </div>
       </header>
 
@@ -82,6 +92,15 @@
       </main>
     </div>
   </div>
+
+  <!-- Mobile Bottom App Bar -->
+  <nav class="mobile-bottom-nav" id="mobileBottomNav" aria-label="ניווט מהיר">
+    <button class="mb-btn active" data-view="dashboard"><span>🏠</span><small>ראשי</small></button>
+    <button class="mb-btn" data-view="concepts"><span>📚</span><small>מושגים</small></button>
+    <button class="mb-btn" data-view="flashcards"><span>🃏</span><small>כרטיסיות</small></button>
+    <button class="mb-btn" data-view="practice"><span>🎯</span><small>תרגול</small></button>
+    <button class="mb-btn" data-view="labs"><span>🧮</span><small>מחשבונים</small></button>
+  </nav>
 
   <!-- Modal Container -->
   <div id="modalRoot"></div>

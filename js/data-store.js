@@ -1,6 +1,6 @@
 /* ==========================================================================
-   Data Store, Modular Registry & LocalStorage Persistence
-   Works seamlessly on both file:// (double-click) and http://localhost
+   Data Store, Modular Registry, Gamification (XP/Ranks/Streak) & LocalStorage
+   Works seamlessly on file://, localhost, and GitHub Pages PWA
    ========================================================================== */
 
 (function () {
@@ -11,78 +11,106 @@
     NOTES: 'se151060_notes_v1',
     THEME: 'se151060_theme_v1',
     EXAM_HISTORY: 'se151060_exam_history_v1',
+    GAMIFICATION: 'se151060_game_v1',
   };
+
+  const RANKS = [
+    { minXp: 0, title: 'מתכנת מתחיל', icon: '🌱', next: 150 },
+    { minXp: 150, title: 'צייד באגים', icon: '🐛', next: 350 },
+    { minXp: 350, title: 'אלוף UML', icon: '📐', next: 650 },
+    { minXp: 650, title: 'ארכיטקט על', icon: '🏛️', next: 1000 },
+    { minXp: 1000, title: 'מאסטר DevOps', icon: '🐳', next: 1500 },
+    { minXp: 1500, title: 'מוכן ל-100 במבחן!', icon: '🏆', next: 2500 },
+  ];
 
   const baseTopics = [];
   const baseQuestions = [];
   let examInsights = null;
 
   function safeParse(raw, fallback) {
-    try {
-      return raw ? JSON.parse(raw) : fallback;
-    } catch {
-      return fallback;
-    }
+    try { return raw ? JSON.parse(raw) : fallback; } catch { return fallback; }
   }
-
   function loadStorage(key, fallback) {
-    try {
-      return safeParse(localStorage.getItem(key), fallback);
-    } catch {
-      return fallback;
-    }
+    try { return safeParse(localStorage.getItem(key), fallback); } catch { return fallback; }
   }
-
   function saveStorage(key, value) {
-    try {
-      localStorage.setItem(key, JSON.stringify(value));
-    } catch (err) {
-      console.warn('LocalStorage write failed:', err);
-    }
+    try { localStorage.setItem(key, JSON.stringify(value)); } catch (err) { console.warn('Storage error:', err); }
+  }
+  function todayKey() {
+    return new Date().toISOString().slice(0, 10);
   }
 
-  // State loaded from localStorage
   let progress = loadStorage(STORAGE_KEYS.PROGRESS, {
-    masteredConcepts: {}, // { conceptId: true }
-    flaggedConcepts: {},  // { conceptId: true }
-    answeredQuestions: {}, // { qId: { correct: bool, attempts: n, wrongCount: n, lastAt: ts } }
+    masteredConcepts: {},
+    flaggedConcepts: {},
+    answeredQuestions: {},
   });
 
   let customData = loadStorage(STORAGE_KEYS.CUSTOM_DATA, {
-    topics: [],    // custom user-added topics
-    concepts: [],  // custom user-added concepts { topicId, ...concept }
-    questions: [], // custom user-added questions
+    topics: [],
+    concepts: [],
+    questions: [],
   });
 
-  let customVideos = loadStorage(STORAGE_KEYS.VIDEOS, {}); // { conceptId: { url, title } }
-  let personalNotes = loadStorage(STORAGE_KEYS.NOTES, {}); // { conceptId: string }
-  let examHistory = loadStorage(STORAGE_KEYS.EXAM_HISTORY, []); // [{ date, score, correct, total, byTopic }]
+  let customVideos = loadStorage(STORAGE_KEYS.VIDEOS, {});
+  let personalNotes = loadStorage(STORAGE_KEYS.NOTES, {});
+  let examHistory = loadStorage(STORAGE_KEYS.EXAM_HISTORY, []);
+  let game = loadStorage(STORAGE_KEYS.GAMIFICATION, {
+    xp: 0,
+    streak: 0,
+    bestStreak: 0,
+    dailyDate: todayKey(),
+    dailyActions: 0,
+    dailyGoal: 10,
+  });
+
+  if (game.dailyDate !== todayKey()) {
+    game.dailyDate = todayKey();
+    game.dailyActions = 0;
+    saveStorage(STORAGE_KEYS.GAMIFICATION, game);
+  }
 
   function persistProgress() { saveStorage(STORAGE_KEYS.PROGRESS, progress); }
   function persistCustomData() { saveStorage(STORAGE_KEYS.CUSTOM_DATA, customData); }
   function persistVideos() { saveStorage(STORAGE_KEYS.VIDEOS, customVideos); }
   function persistNotes() { saveStorage(STORAGE_KEYS.NOTES, personalNotes); }
   function persistExamHistory() { saveStorage(STORAGE_KEYS.EXAM_HISTORY, examHistory); }
+  function persistGame() { saveStorage(STORAGE_KEYS.GAMIFICATION, game); }
 
-  // Merge base + custom topics/concepts/questions cleanly
+  function awardXp(amount, countDaily = true) {
+    if (game.dailyDate !== todayKey()) {
+      game.dailyDate = todayKey();
+      game.dailyActions = 0;
+    }
+    const prevRank = getRankInfo(game.xp);
+    game.xp = Math.max(0, (game.xp || 0) + amount);
+    if (countDaily && amount > 0) game.dailyActions = (game.dailyActions || 0) + 1;
+    persistGame();
+    const newRank = getRankInfo(game.xp);
+    return { xp: game.xp, leveledUp: newRank.title !== prevRank.title, newRank };
+  }
+
+  function getRankInfo(xp) {
+    let cur = RANKS[0];
+    for (const r of RANKS) {
+      if (xp >= r.minXp) cur = r;
+    }
+    const span = Math.max(1, cur.next - cur.minXp);
+    const pct = Math.min(100, Math.round(((xp - cur.minXp) / span) * 100));
+    return { ...cur, xp, pct };
+  }
+
   function getAllTopics() {
     const map = new Map();
     baseTopics.forEach((t) => {
-      map.set(t.id, {
-        ...t,
-        concepts: [...(t.concepts || [])],
-      });
+      map.set(t.id, { ...t, concepts: [...(t.concepts || [])] });
     });
     (customData.topics || []).forEach((t) => {
-      if (!map.has(t.id)) {
-        map.set(t.id, { ...t, isCustom: true, concepts: [...(t.concepts || [])] });
-      }
+      if (!map.has(t.id)) map.set(t.id, { ...t, isCustom: true, concepts: [...(t.concepts || [])] });
     });
     (customData.concepts || []).forEach((c) => {
       const topic = map.get(c.topicId);
-      if (topic) {
-        topic.concepts.push({ ...c, isCustom: true });
-      }
+      if (topic) topic.concepts.push({ ...c, isCustom: true });
     });
     return Array.from(map.values()).sort((a, b) => (a.order || 99) - (b.order || 99));
   }
@@ -102,26 +130,14 @@
     return [...baseQuestions, ...customQ];
   }
 
-  // Parse YouTube / Vimeo URLs into safe embed URLs
   function parseVideoEmbedUrl(url) {
     if (!url || typeof url !== 'string') return null;
     const trimmed = url.trim();
     if (!trimmed) return null;
-
-    // YouTube watch?v=ID or youtu.be/ID or youtube.com/embed/ID or shorts/ID
-    const ytMatch = trimmed.match(
-      /(?:youtube\.com\/(?:watch\?v=|embed\/|shorts\/)|youtu\.be\/)([A-Za-z0-9_-]{11})/
-    );
-    if (ytMatch) {
-      return `https://www.youtube.com/embed/${ytMatch[1]}`;
-    }
-
-    // Vimeo
+    const ytMatch = trimmed.match(/(?:youtube\.com\/(?:watch\?v=|embed\/|shorts\/)|youtu\.be\/)([A-Za-z0-9_-]{11})/);
+    if (ytMatch) return `https://www.youtube.com/embed/${ytMatch[1]}`;
     const vimeoMatch = trimmed.match(/vimeo\.com\/(?:video\/)?(\d+)/);
-    if (vimeoMatch) {
-      return `https://player.vimeo.com/video/${vimeoMatch[1]}`;
-    }
-
+    if (vimeoMatch) return `https://player.vimeo.com/video/${vimeoMatch[1]}`;
     return null;
   }
 
@@ -136,54 +152,42 @@
         isCustom: true,
       };
     }
-    if (concept.video) {
-      return { ...concept.video, isCustom: false };
-    }
+    if (concept.video) return { ...concept.video, isCustom: false };
     return null;
   }
 
-  // Expose global API
   window.SE_APP = {
-    registerTopic(topic) {
-      baseTopics.push(topic);
-    },
-    registerQuestions(questions) {
-      if (Array.isArray(questions)) {
-        baseQuestions.push(...questions);
-      }
-    },
-    registerExamInsights(insights) {
-      examInsights = insights;
-    },
-    getExamInsights() {
-      return examInsights;
-    },
+    registerTopic(topic) { baseTopics.push(topic); },
+    registerQuestions(questions) { if (Array.isArray(questions)) baseQuestions.push(...questions); },
+    registerExamInsights(insights) { examInsights = insights; },
+    getExamInsights() { return examInsights; },
     getTopics: getAllTopics,
     getConcepts: getAllConcepts,
     getQuestions: getAllQuestions,
 
-    // Progress helpers
-    isMastered(conceptId) {
-      return Boolean(progress.masteredConcepts[conceptId]);
+    // Gamification API
+    getGameState() {
+      return { ...game, rank: getRankInfo(game.xp || 0) };
     },
+    awardXp,
+
+    // Progress helpers
+    isMastered(conceptId) { return Boolean(progress.masteredConcepts[conceptId]); },
     toggleMastered(conceptId) {
       if (progress.masteredConcepts[conceptId]) {
         delete progress.masteredConcepts[conceptId];
-      } else {
-        progress.masteredConcepts[conceptId] = true;
+        persistProgress();
+        return { mastered: false, xpResult: null };
       }
+      progress.masteredConcepts[conceptId] = true;
       persistProgress();
-      return Boolean(progress.masteredConcepts[conceptId]);
+      const xpResult = awardXp(25, true);
+      return { mastered: true, xpResult };
     },
-    isFlagged(conceptId) {
-      return Boolean(progress.flaggedConcepts[conceptId]);
-    },
+    isFlagged(conceptId) { return Boolean(progress.flaggedConcepts[conceptId]); },
     toggleFlagged(conceptId) {
-      if (progress.flaggedConcepts[conceptId]) {
-        delete progress.flaggedConcepts[conceptId];
-      } else {
-        progress.flaggedConcepts[conceptId] = true;
-      }
+      if (progress.flaggedConcepts[conceptId]) delete progress.flaggedConcepts[conceptId];
+      else progress.flaggedConcepts[conceptId] = true;
       persistProgress();
       return Boolean(progress.flaggedConcepts[conceptId]);
     },
@@ -196,98 +200,75 @@
         lastAt: Date.now(),
       };
       persistProgress();
-    },
-    getQuestionStat(qId) {
-      return progress.answeredQuestions[qId] || null;
-    },
-    getProgress() {
-      return progress;
-    },
 
-    // Video & Notes helpers
+      let xpResult = null;
+      if (isCorrect) {
+        game.streak = (game.streak || 0) + 1;
+        game.bestStreak = Math.max(game.bestStreak || 0, game.streak);
+        const bonus = game.streak >= 3 ? 10 : 0;
+        xpResult = awardXp(20 + bonus, true);
+      } else {
+        game.streak = 0;
+        persistGame();
+      }
+      return { streak: game.streak, xpResult };
+    },
+    getQuestionStat(qId) { return progress.answeredQuestions[qId] || null; },
+    getProgress() { return progress; },
+
+    // Video & Notes
     getConceptVideo,
     parseVideoEmbedUrl,
     setConceptVideo(conceptId, url, title) {
-      if (!url || !url.trim()) {
-        delete customVideos[conceptId];
-      } else {
-        customVideos[conceptId] = { url: url.trim(), title: (title || '').trim() };
-      }
+      if (!url || !url.trim()) delete customVideos[conceptId];
+      else customVideos[conceptId] = { url: url.trim(), title: (title || '').trim() };
       persistVideos();
     },
-    getNote(conceptId) {
-      return personalNotes[conceptId] || '';
-    },
+    getNote(conceptId) { return personalNotes[conceptId] || ''; },
     setNote(conceptId, text) {
-      if (!text || !text.trim()) {
-        delete personalNotes[conceptId];
-      } else {
-        personalNotes[conceptId] = text;
-      }
+      if (!text || !text.trim()) delete personalNotes[conceptId];
+      else personalNotes[conceptId] = text;
       persistNotes();
     },
 
-    // Custom Content Management
-    addCustomTopic(topic) {
-      customData.topics.push(topic);
-      persistCustomData();
-    },
-    addCustomConcept(concept) {
-      customData.concepts.push(concept);
-      persistCustomData();
-    },
-    addCustomQuestion(question) {
-      customData.questions.push(question);
-      persistCustomData();
-    },
-    deleteCustomConcept(id) {
-      customData.concepts = customData.concepts.filter((c) => c.id !== id);
-      persistCustomData();
-    },
-    deleteCustomQuestion(id) {
-      customData.questions = customData.questions.filter((q) => q.id !== id);
-      persistCustomData();
-    },
-    getCustomData() {
-      return customData;
-    },
+    // Custom Content
+    addCustomTopic(topic) { customData.topics.push(topic); persistCustomData(); },
+    addCustomConcept(concept) { customData.concepts.push(concept); persistCustomData(); },
+    addCustomQuestion(question) { customData.questions.push(question); persistCustomData(); },
+    getCustomData() { return customData; },
 
     // Exam History
     addExamResult(entry) {
       examHistory.unshift(entry);
       if (examHistory.length > 30) examHistory = examHistory.slice(0, 30);
       persistExamHistory();
+      if (entry.score >= 60) awardXp(100, true);
+      else awardXp(35, true);
     },
-    getExamHistory() {
-      return examHistory;
-    },
+    getExamHistory() { return examHistory; },
 
     // Theme
-    getTheme() {
-      return loadStorage(STORAGE_KEYS.THEME, 'light');
-    },
+    getTheme() { return loadStorage(STORAGE_KEYS.THEME, 'light'); },
     setTheme(theme) {
       saveStorage(STORAGE_KEYS.THEME, theme);
       document.documentElement.setAttribute('data-theme', theme);
     },
 
-    // Export & Import JSON backup
     exportAllUserState() {
       return {
         exportedAt: new Date().toISOString(),
         app: 'se151060-study-app',
-        version: 1,
+        version: 2,
         progress,
         customData,
         customVideos,
         personalNotes,
         examHistory,
+        game,
       };
     },
     importUserState(payload) {
-      if (!payload || typeof payload !== 'object') {
-        throw new Error('קובץ JSON לא תקין');
-      }
+      if (!payload || typeof payload !== 'object') throw new Error('קובץ JSON לא תקין');
       if (payload.progress) {
         progress = {
           masteredConcepts: { ...progress.masteredConcepts, ...(payload.progress.masteredConcepts || {}) },
@@ -295,6 +276,10 @@
           answeredQuestions: { ...progress.answeredQuestions, ...(payload.progress.answeredQuestions || {}) },
         };
         persistProgress();
+      }
+      if (payload.game) {
+        game = { ...game, ...payload.game };
+        persistGame();
       }
       if (payload.customData) {
         const mergeById = (existing, incoming) => {
@@ -309,19 +294,9 @@
         };
         persistCustomData();
       }
-      if (payload.customVideos) {
-        customVideos = { ...customVideos, ...payload.customVideos };
-        persistVideos();
-      }
-      if (payload.personalNotes) {
-        personalNotes = { ...personalNotes, ...payload.personalNotes };
-        persistNotes();
-      }
-      if (Array.isArray(payload.examHistory)) {
-        examHistory = payload.examHistory;
-        persistExamHistory();
-      }
-      // Also support importing standalone material bundle { topics: [...], concepts: [...], questions: [...] }
+      if (payload.customVideos) { customVideos = { ...customVideos, ...payload.customVideos }; persistVideos(); }
+      if (payload.personalNotes) { personalNotes = { ...personalNotes, ...payload.personalNotes }; persistNotes(); }
+      if (Array.isArray(payload.examHistory)) { examHistory = payload.examHistory; persistExamHistory(); }
       if (Array.isArray(payload.topics) || Array.isArray(payload.concepts) || Array.isArray(payload.questions)) {
         const mergeById = (existing, incoming) => {
           const map = new Map(existing.map((item) => [item.id, item]));
@@ -337,8 +312,10 @@
     resetProgress() {
       progress = { masteredConcepts: {}, flaggedConcepts: {}, answeredQuestions: {} };
       examHistory = [];
+      game = { xp: 0, streak: 0, bestStreak: 0, dailyDate: todayKey(), dailyActions: 0, dailyGoal: 10 };
       persistProgress();
       persistExamHistory();
+      persistGame();
     },
   };
 })();
